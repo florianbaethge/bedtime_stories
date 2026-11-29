@@ -4,6 +4,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { styleMap } from "lit/directives/style-map.js";
 
 import {
+  endPlayback,
   playStory,
   recordPlay,
   resolveMediaSource,
@@ -74,6 +75,21 @@ type WakeLockNavigator = Navigator & {
   wakeLock?: { request(type: "screen"): Promise<WakeLockLike> };
 };
 
+/** Stable per browser, so a reload replaces its old "this device" session. */
+function deviceSessionId(): string {
+  const key = "bedtime-stories-session";
+  // crypto.randomUUID needs a secure context; plain-http installs have none.
+  const fresh = Math.random().toString(36).slice(2, 12);
+  try {
+    const stored = window.localStorage.getItem(key);
+    if (stored) return stored;
+    window.localStorage.setItem(key, fresh);
+  } catch {
+    // private mode etc.
+  }
+  return fresh;
+}
+
 @customElement("bedtime-stories-card")
 export class BedtimeStoriesCard extends LitElement {
   @property({ attribute: false }) public hass?: HomeAssistant;
@@ -117,6 +133,9 @@ export class BedtimeStoriesCard extends LitElement {
   private _positionTimer?: number;
 
   private _wakeLock?: WakeLockLike;
+
+  /** Set while the integration tracks a story playing on this device. */
+  private _reportedSession = false;
 
   public static getConfigElement(): HTMLElement {
     return document.createElement("bedtime-stories-card-editor");
@@ -254,6 +273,18 @@ export class BedtimeStoriesCard extends LitElement {
     this._localPos = 0;
     this._localDur = 0;
     this._releaseWakeLock();
+    this._reportLocalEnd();
+  }
+
+  /** Lets the playback actions run (night light off after the story). */
+  private _reportLocalEnd(): void {
+    if (!this._reportedSession || !this.hass) return;
+    this._reportedSession = false;
+    void endPlayback(
+      this.hass,
+      deviceSessionId(),
+      this._config?.entry_id
+    ).catch(() => undefined);
   }
 
   private _onAudioMeta = (): void => {
@@ -281,11 +312,13 @@ export class BedtimeStoriesCard extends LitElement {
     this._localPaused = false;
     this._localPos = 0;
     this._releaseWakeLock();
+    this._reportLocalEnd();
   };
 
   private _onAudioError = (): void => {
     this._localPlayingId = null;
     this._releaseWakeLock();
+    this._reportLocalEnd();
     if (this._playHere) this._flashError(localize(this.hass, "play_failed"));
   };
 
@@ -644,16 +677,20 @@ export class BedtimeStoriesCard extends LitElement {
       await audio.play();
       this._localPlayingId = story.id;
       // Count the play (stats + logbook) without casting to a media player.
+      this._reportedSession = true;
       void recordPlay(
         this.hass,
         story.id,
         localize(this.hass, "this_device"),
+        deviceSessionId(),
+        Number.isFinite(audio.duration) ? audio.duration : undefined,
         this._config?.entry_id
       ).catch(() => undefined);
     } catch {
       // Autoplay blocked or codec unsupported — a second tap usually works.
       this._justPlayed = null;
       this._localPlayingId = null;
+      this._reportLocalEnd();
     }
   }
 

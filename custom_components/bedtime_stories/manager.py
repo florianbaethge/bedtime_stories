@@ -17,12 +17,22 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_FRIENDLY_NAME
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
+from .actions import (
+    ACTION_DOMAINS,
+    ACTION_TURN_OFF,
+    ACTION_TURN_ON,
+    MAX_DELAY,
+    ON_ONLY_DOMAINS,
+    TRIGGER_END,
+    TRIGGER_START,
+    PlaybackActionRunner,
+)
 from .const import (
     ATTR_CATEGORY,
     ATTR_MEDIA_PLAYER,
@@ -34,7 +44,14 @@ from .const import (
     DOMAIN,
     EVENT_STORY_PLAYED,
 )
-from .models import Category, LibraryData, PlayStats, Story, new_id
+from .models import (
+    Category,
+    LibraryData,
+    PlaybackAction,
+    PlayStats,
+    Story,
+    new_id,
+)
 from .store import BedtimeStoriesStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +73,9 @@ class BedtimeStoriesManager:
         # Currently selected target player (kept in sync by the select entity).
         self.current_player: str | None = None
         self._listeners: list[Callable[[], None]] = []
+        self.actions = PlaybackActionRunner(
+            hass, lambda: list(self.store.data.actions.values())
+        )
 
     # ---- basics -----------------------------------------------------------
 
@@ -128,6 +148,7 @@ class BedtimeStoriesManager:
                 key=lambda s: (s["order"], str(s["title"]).casefold()),
             ),
             "stats": {sid: st.to_dict() for sid, st in data.stats.items()},
+            "actions": [a.to_dict() for a in data.actions.values()],
             "players": [
                 {"entity_id": p, "name": self._player_name(p)} for p in self.players
             ],
@@ -217,6 +238,46 @@ class BedtimeStoriesManager:
             self.data.stats.pop(story_id, None)
         await self.async_save_and_notify()
 
+    # ---- playback actions ---------------------------------------------------
+
+    async def async_save_action(self, payload: dict[str, Any]) -> PlaybackAction:
+        """Create or update a playback action."""
+        data = dict(payload)
+        entity_id = str(data.get("entity_id") or "").strip()
+        if not valid_entity_id(entity_id):
+            raise HomeAssistantError("Action needs an entity")
+        domain = entity_id.split(".", 1)[0]
+        if domain not in ACTION_DOMAINS:
+            raise HomeAssistantError(f"Entities of type {domain} are not supported")
+        action = data.get("action") or ACTION_TURN_ON
+        if action not in (ACTION_TURN_ON, ACTION_TURN_OFF):
+            raise HomeAssistantError(f"Unknown action: {action}")
+        if action == ACTION_TURN_OFF and domain in ON_ONLY_DOMAINS:
+            raise HomeAssistantError(f"A {domain} cannot be turned off")
+        if (data.get("trigger") or TRIGGER_START) not in (TRIGGER_START, TRIGGER_END):
+            raise HomeAssistantError(f"Unknown trigger: {data['trigger']}")
+        try:
+            delay = int(data.get("delay") or 0)
+        except (TypeError, ValueError) as err:
+            raise HomeAssistantError("Delay must be a number of seconds") from err
+        if not 0 <= delay <= MAX_DELAY:
+            raise HomeAssistantError("Delay must be between 0 and 24 hours")
+
+        data["entity_id"] = entity_id
+        data["delay"] = delay
+        data.setdefault("id", None)
+        data["id"] = data["id"] or new_id()
+        rule = PlaybackAction.from_dict(data)
+        self.data.actions[rule.id] = rule
+        await self.async_save_and_notify()
+        return rule
+
+    async def async_delete_action(self, action_id: str) -> None:
+        """Delete a playback action."""
+        if self.data.actions.pop(action_id, None) is None:
+            raise HomeAssistantError(f"Unknown action: {action_id}")
+        await self.async_save_and_notify()
+
     # ---- playback -----------------------------------------------------------
 
     def _resolve_player(self, override: str | None) -> str:
@@ -246,41 +307,66 @@ class BedtimeStoriesManager:
                 metadata["images"] = [{"url": image}]
         return {"metadata": metadata}
 
-    async def async_play(
+    async def async_play(  # noqa: PLR0913 - optional, keyword-only
         self,
         story_id: str,
         media_player: str | None = None,
         *,
         record_only: bool = False,
         source: str | None = None,
+        session_id: str | None = None,
+        duration: float | None = None,
     ) -> dict[str, Any]:
         """Play a story, or just record a local ("this device") playback.
 
         With ``record_only`` the media player cast is skipped — the card has
         already started audio in the browser — and only stats + the logbook
         event are recorded, using ``source`` as the human-readable location.
+        ``session_id`` and ``duration`` (seconds) let playback actions follow
+        such a local story; the card reports its end with async_end_playback.
         """
         story = self.data.stories.get(story_id)
         if story is None:
             raise HomeAssistantError(f"Unknown story: {story_id}")
 
+        if duration is None and story.duration_min:
+            duration = story.duration_min * 60
+
         if record_only:
             played_on = source
+            self.actions.async_start_device(
+                _device_key(session_id), story.title, duration
+            )
         else:
             played_on = self._resolve_player(media_player)
+            await self._async_cast(story, played_on)
+            self.actions.async_start_player(played_on, story.title, duration)
+
+        return await self._record_play(story, played_on)
+
+    async def _async_cast(self, story: Story, player: str) -> None:
+        """Send a story to a media player."""
+        self.actions.async_prepare_player(player)
+        try:
             await self.hass.services.async_call(
                 MEDIA_PLAYER_DOMAIN,
                 SERVICE_PLAY_MEDIA,
                 {
-                    ATTR_ENTITY_ID: [played_on],
+                    ATTR_ENTITY_ID: [player],
                     ATTR_MEDIA_CONTENT_ID: story.media_content_id,
                     ATTR_MEDIA_CONTENT_TYPE: story.media_content_type,
                     ATTR_MEDIA_EXTRA: self._media_extra(story),
                 },
                 blocking=True,
             )
+        except Exception:
+            self.actions.async_end(player)
+            raise
 
-        return await self._record_play(story, played_on)
+    @callback
+    def async_end_playback(self, session_id: str | None) -> None:
+        """Close a "this device" session the card reports as stopped."""
+        self.actions.async_end(_device_key(session_id))
 
     async def _record_play(self, story: Story, played_on: str | None) -> dict[str, Any]:
         """Bump stats, persist, and fire the logbook event for one playback."""
@@ -301,6 +387,11 @@ class BedtimeStoriesManager:
         self.hass.bus.async_fire(EVENT_STORY_PLAYED, event_data)
         _LOGGER.debug("Played %s on %s", story.title, played_on or "this device")
         return event_data
+
+
+def _device_key(session_id: str | None) -> str:
+    """Session key of a browser playback, distinct from any entity id."""
+    return f"device:{session_id or ''}"
 
 
 @callback

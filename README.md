@@ -18,6 +18,7 @@
 - **Play on this device** — the story plays right in the browser or companion app, no media player needed; the screen stays awake while it runs.
 - **Playback controls** — cover, title, play / pause and a progress bar you can scrub, for the speaker and for this device.
 - **Random story** — a rainbow-framed button for kids who cannot decide.
+- **Night light & actions** — switch lights, sockets, scripts or scenes when a story starts or ends, optionally with a delay: the fairy lights go on with the story and off 5 minutes after it.
 - **Play statistics** — "played 12× · 2 days ago" on each tile, sorting by most or last played, a last-story sensor and a long-term total.
 - **Fast covers** — uploaded covers are downscaled and served cached, so the app does not download full-size artwork on every open.
 
@@ -89,6 +90,7 @@ The card's JavaScript is served by the integration and registered as a dashboard
 1. Complete the **config flow**: a name for the library and the media players to offer as playback targets (for example the kids' room speaker and your phone). This creates `select.<name>_player`.
 2. Edit a dashboard → **Add card** → **Bedtime Stories Card**.
 3. In the card editor (administrators only), create **categories**, then add **stories** with title, cover, duration and media file. Drag rows to reorder them.
+4. Optional: add a [night light](https://github.com/florianbaethge/bedtime_stories/blob/main/docs/card.md#night-light-and-actions) under **Night light & actions** in the same editor.
 
 The players can be changed later under **Settings → Devices & services → Bedtime Stories → Configure**. Several libraries are possible; a card picks one with `entry_id`.
 
@@ -108,7 +110,7 @@ Examples and field details: [Automations](https://github.com/florianbaethge/bedt
 
 | Page | Content |
 |------|---------|
-| [Dashboard card](https://github.com/florianbaethge/bedtime_stories/blob/main/docs/card.md) | Layouts, all options, sorting, playback target, this-device playback, controls, random story, the editor |
+| [Dashboard card](https://github.com/florianbaethge/bedtime_stories/blob/main/docs/card.md) | Layouts, all options, sorting, playback target, this-device playback, controls, random story, night light & actions, the editor |
 | [Media and covers](https://github.com/florianbaethge/bedtime_stories/blob/main/docs/media.md) | Browsing and uploading audio and covers, where files land, how covers are optimized, older covers |
 | [Automations](https://github.com/florianbaethge/bedtime_stories/blob/main/docs/automations.md) | The `play` service with examples, the entities, the playback event and the logbook |
 

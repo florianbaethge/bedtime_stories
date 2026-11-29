@@ -2,12 +2,14 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
 import {
+  deleteAction,
   deleteCategory,
   deleteStory,
   listEntries,
   reorderCategories,
   reorderStories,
   resetStats,
+  saveAction,
   saveCategory,
   saveStory,
   subscribeLibrary,
@@ -22,6 +24,7 @@ import {
   type EntryRow,
   type HomeAssistant,
   type LibrarySnapshot,
+  type PlaybackAction,
   type Story,
 } from "./types";
 
@@ -54,6 +57,54 @@ interface CategoryDraft {
   id?: string;
   name: string;
   icon: string;
+}
+
+interface ActionDraft {
+  id?: string;
+  name: string;
+  entity_id: string;
+  action: PlaybackAction["action"];
+  trigger: PlaybackAction["trigger"];
+  delay: { hours: number; minutes: number; seconds: number };
+}
+
+/** Mirrors ACTION_DOMAINS / ON_ONLY_DOMAINS in actions.py. */
+const ACTION_DOMAINS = [
+  "button",
+  "fan",
+  "group",
+  "humidifier",
+  "input_boolean",
+  "input_button",
+  "light",
+  "scene",
+  "script",
+  "siren",
+  "switch",
+];
+const ON_ONLY_DOMAINS = ["button", "input_button", "scene"];
+
+const canTurnOff = (entityId: string): boolean =>
+  !ON_ONLY_DOMAINS.includes(entityId.split(".")[0]);
+
+function splitDelay(total: number): ActionDraft["delay"] {
+  return {
+    hours: Math.floor(total / 3600),
+    minutes: Math.floor((total % 3600) / 60),
+    seconds: total % 60,
+  };
+}
+
+function delaySeconds(delay: Partial<ActionDraft["delay"]> | undefined): number {
+  return (
+    (Number(delay?.hours) || 0) * 3600 +
+    (Number(delay?.minutes) || 0) * 60 +
+    (Number(delay?.seconds) || 0)
+  );
+}
+
+function actionPayload(draft: ActionDraft): Record<string, unknown> {
+  return { ...draft, delay: delaySeconds(draft.delay) };
 }
 
 /** Force-load ha-form and friends (they ship with the entities card editor). */
@@ -100,6 +151,8 @@ export class BedtimeStoriesCardEditor extends LitElement {
   @state() private _storyDraft: StoryDraft | null = null;
 
   @state() private _storyAdvanced = false;
+
+  @state() private _actionDraft: ActionDraft | null = null;
 
   @state() private _error?: string;
 
@@ -417,6 +470,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
   private _startCategory(category?: Category): void {
     this._clearContentTimer();
     this._storyDraft = null;
+    this._actionDraft = null;
     this._categoryDraft = category
       ? { id: category.id, name: category.name, icon: category.icon }
       : { name: "", icon: "mdi:teddy-bear" };
@@ -425,6 +479,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
   private _startStory(categoryId: string, story?: Story): void {
     this._clearContentTimer();
     this._categoryDraft = null;
+    this._actionDraft = null;
     this._storyAdvanced = false;
     this._storyDraft = story
       ? {
@@ -545,6 +600,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
     }
     const story = this._storyDraft;
     const category = this._categoryDraft;
+    const action = this._actionDraft;
     this._savingContent = true;
     try {
       if (story?.id && story.title.trim() && story.media_content_id.trim()) {
@@ -552,7 +608,10 @@ export class BedtimeStoriesCardEditor extends LitElement {
         await saveStory(this.hass, { ...payload }, this._entryId);
       } else if (category?.id && category.name.trim()) {
         await saveCategory(this.hass, { ...category }, this._entryId);
+      } else if (action?.id && action.entity_id) {
+        await saveAction(this.hass, actionPayload(action), this._entryId);
       }
+      this._error = undefined;
     } catch (err) {
       this._error = (err as { message?: string })?.message;
     } finally {
@@ -571,6 +630,239 @@ export class BedtimeStoriesCardEditor extends LitElement {
     this._clearContentTimer();
     await this._autoSaveContent();
     this._categoryDraft = null;
+  }
+
+  // ---- playback actions ----------------------------------------------------
+
+  private _startAction(action?: PlaybackAction): void {
+    this._clearContentTimer();
+    this._categoryDraft = null;
+    this._storyDraft = null;
+    this._actionDraft = action
+      ? {
+          id: action.id,
+          name: action.name ?? "",
+          entity_id: action.entity_id,
+          action: action.action,
+          trigger: action.trigger,
+          delay: splitDelay(action.delay),
+        }
+      : {
+          name: "",
+          entity_id: "",
+          action: "turn_on",
+          trigger: "start",
+          delay: splitDelay(0),
+        };
+  }
+
+  private _actionFormChanged(ev: CustomEvent): void {
+    ev.stopPropagation();
+    const next: ActionDraft = {
+      ...this._actionDraft!,
+      ...(ev.detail.value as Partial<ActionDraft>),
+    };
+    next.entity_id = next.entity_id ?? "";
+    next.name = next.name ?? "";
+    if (!canTurnOff(next.entity_id)) next.action = "turn_on";
+    this._actionDraft = next;
+    if (next.id) this._scheduleContentSave();
+  }
+
+  private async _saveNewAction(): Promise<void> {
+    if (!this.hass || !this._actionDraft) return;
+    try {
+      await saveAction(
+        this.hass,
+        actionPayload(this._actionDraft),
+        this._entryId
+      );
+      this._actionDraft = null;
+      this._error = undefined;
+    } catch (err) {
+      this._error = (err as { message?: string })?.message;
+    }
+  }
+
+  private async _doneAction(): Promise<void> {
+    this._clearContentTimer();
+    await this._autoSaveContent();
+    this._actionDraft = null;
+  }
+
+  private async _deleteAction(action: PlaybackAction): Promise<void> {
+    if (!this.hass) return;
+    if (!window.confirm(this._l("confirm_delete_action"))) return;
+    this._clearContentTimer();
+    if (this._actionDraft?.id === action.id) this._actionDraft = null;
+    try {
+      await deleteAction(this.hass, action.id, this._entryId);
+    } catch (err) {
+      this._error = (err as { message?: string })?.message;
+    }
+  }
+
+  private _formatDelay(total: number): string {
+    const { hours, minutes, seconds } = splitDelay(total);
+    return [
+      hours ? `${hours} h` : "",
+      minutes ? `${minutes} min` : "",
+      seconds ? `${seconds} s` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  /** "Turn off · 5 min after the story ends" */
+  private _actionSummary(action: PlaybackAction): string {
+    const when = action.delay
+      ? this._l(`when_${action.trigger}_delayed`, {
+          delay: this._formatDelay(action.delay),
+        })
+      : this._l(`when_${action.trigger}`);
+    return `${this._l(`action_${action.action}`)} · ${when}`;
+  }
+
+  private _renderActions(): TemplateResult {
+    const lib = this._library;
+    if (!lib) return html``;
+    const actions = lib.actions ?? [];
+    return html`
+      <div class="section actions">
+        <div class="section-header">
+          <ha-icon icon="mdi:weather-night"></ha-icon>
+          <span>${this._l("section_actions")}</span>
+        </div>
+        <p class="section-hint">${this._l("actions_hint")}</p>
+        ${actions.map((action) => this._renderActionRow(action))}
+        ${this._actionDraft && !this._actionDraft.id
+          ? this._renderActionForm()
+          : html`
+              <button class="add-story" @click=${() => this._startAction()}>
+                <ha-icon icon="mdi:plus"></ha-icon>
+                ${this._l("add_action")}
+              </button>
+            `}
+      </div>
+    `;
+  }
+
+  private _renderActionRow(action: PlaybackAction): TemplateResult {
+    const editingThis = this._actionDraft?.id === action.id;
+    const entity =
+      (this.hass?.states[action.entity_id]?.attributes.friendly_name as
+        | string
+        | undefined) ?? action.entity_id;
+    const meta = [this._actionSummary(action)];
+    if (action.name) meta.unshift(entity);
+    return html`
+      <div class="story-row ${editingThis ? "editing" : ""}">
+        <span class="icon-chip">
+          <ha-icon
+            icon=${action.action === "turn_on"
+              ? "mdi:lightbulb-on-outline"
+              : "mdi:lightbulb-off-outline"}
+          ></ha-icon>
+        </span>
+        <div class="story-text">
+          <span class="story-title">${action.name || entity}</span>
+          <span class="story-meta">${meta.join(" · ")}</span>
+        </div>
+        <ha-icon-button
+          .label=${this._l("edit")}
+          @click=${() => this._startAction(action)}
+        >
+          <ha-icon icon="mdi:pencil-outline"></ha-icon>
+        </ha-icon-button>
+        <ha-icon-button
+          class="danger"
+          .label=${this._l("delete")}
+          @click=${() => this._deleteAction(action)}
+        >
+          <ha-icon icon="mdi:trash-can-outline"></ha-icon>
+        </ha-icon-button>
+      </div>
+      ${editingThis ? this._renderActionForm() : nothing}
+    `;
+  }
+
+  private _renderActionForm(): TemplateResult {
+    const draft = this._actionDraft!;
+    const options = (values: string[], prefix: string) =>
+      values.map((value) => ({
+        value,
+        label: this._l(`${prefix}_${value}`),
+      }));
+    const schema = [
+      {
+        name: "entity_id",
+        selector: { entity: { filter: { domain: ACTION_DOMAINS } } },
+      },
+      {
+        name: "action",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: options(
+              canTurnOff(draft.entity_id)
+                ? ["turn_on", "turn_off"]
+                : ["turn_on"],
+              "action"
+            ),
+          },
+        },
+      },
+      {
+        name: "trigger",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: options(["start", "end"], "when"),
+          },
+        },
+      },
+      { name: "delay", selector: { duration: {} } },
+      { name: "name", selector: { text: {} } },
+    ];
+    const labels: Record<string, string> = {
+      entity_id: this._l("action_entity"),
+      action: this._l("action_what"),
+      trigger: this._l("action_when"),
+      delay: this._l("action_delay"),
+      name: this._l("action_name"),
+    };
+    return html`
+      <div class="form-panel">
+        <div class="form-title">
+          ${this._l(draft.id ? "edit_action" : "new_action")}
+        </div>
+        <ha-form
+          .hass=${this.hass}
+          .data=${draft}
+          .schema=${schema}
+          .computeLabel=${(s: { name: string }) => labels[s.name] ?? s.name}
+          @value-changed=${this._actionFormChanged}
+        ></ha-form>
+        <div class="form-actions">
+          ${draft.id
+            ? html`<mwc-button raised @click=${this._doneAction}>
+                ${this._l("done")}
+              </mwc-button>`
+            : html`
+                <mwc-button @click=${() => (this._actionDraft = null)}>
+                  ${this._l("cancel")}
+                </mwc-button>
+                <mwc-button
+                  raised
+                  .disabled=${!draft.entity_id}
+                  @click=${this._saveNewAction}
+                >
+                  ${this._l("save")}
+                </mwc-button>
+              `}
+        </div>
+      </div>
+    `;
   }
 
   // ---- drag & drop reordering ----------------------------------------------
@@ -1060,7 +1352,9 @@ export class BedtimeStoriesCardEditor extends LitElement {
         </div>
         ${this._renderSettingsForm(this._playbackSchema())}
       </div>
-      ${this.hass.user?.is_admin ? this._renderContent() : nothing}
+      ${this.hass.user?.is_admin
+        ? html`${this._renderContent()}${this._renderActions()}`
+        : nothing}
     `;
   }
 

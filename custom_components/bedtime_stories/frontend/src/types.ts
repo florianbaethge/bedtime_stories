@@ -46,6 +46,17 @@ export interface PlayStats {
   last_played: string | null;
 }
 
+/** Switch one entity when a story starts or ends (e.g. a night light). */
+export interface PlaybackAction {
+  id: string;
+  entity_id: string;
+  action: "turn_on" | "turn_off";
+  trigger: "start" | "end";
+  /** Seconds after the trigger. */
+  delay: number;
+  name: string | null;
+}
+
 export interface PlayerInfo {
   entity_id: string;
   name: string;
@@ -57,6 +68,7 @@ export interface LibrarySnapshot {
   categories: Category[];
   stories: Story[];
   stats: Record<string, PlayStats>;
+  actions?: PlaybackAction[];
   players: PlayerInfo[];
   current_player: string | null;
   select_entity: string | null;
