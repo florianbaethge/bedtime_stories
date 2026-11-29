@@ -796,10 +796,12 @@ export class BedtimeStoriesCardEditor extends LitElement {
     const schema = [
       {
         name: "entity_id",
+        required: true,
         selector: { entity: { filter: { domain: ACTION_DOMAINS } } },
       },
       {
         name: "action",
+        required: true,
         selector: {
           select: {
             mode: "dropdown",
@@ -814,6 +816,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
       },
       {
         name: "trigger",
+        required: true,
         selector: {
           select: {
             mode: "dropdown",
