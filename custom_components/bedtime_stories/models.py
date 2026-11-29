@@ -86,6 +86,41 @@ class Story:
 
 
 @dataclass
+class PlaybackAction:
+    """Switch one entity when a story starts or ends (e.g. a night light)."""
+
+    id: str
+    entity_id: str
+    action: str = "turn_on"  # turn_on | turn_off
+    trigger: str = "start"  # start | end
+    delay: int = 0  # seconds after the trigger
+    name: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize for storage / WebSocket."""
+        return {
+            "id": self.id,
+            "entity_id": self.entity_id,
+            "action": self.action,
+            "trigger": self.trigger,
+            "delay": self.delay,
+            "name": self.name,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> PlaybackAction:
+        """Deserialize; tolerate missing optional fields."""
+        return cls(
+            id=str(data["id"]),
+            entity_id=str(data.get("entity_id", "")),
+            action=str(data.get("action") or "turn_on"),
+            trigger=str(data.get("trigger") or "start"),
+            delay=int(data.get("delay") or 0),
+            name=str(data.get("name") or "").strip() or None,
+        )
+
+
+@dataclass
 class PlayStats:
     """Play counter and last-played timestamp for one story."""
 
@@ -112,6 +147,7 @@ class LibraryData:
     categories: dict[str, Category] = field(default_factory=dict)
     stories: dict[str, Story] = field(default_factory=dict)
     stats: dict[str, PlayStats] = field(default_factory=dict)
+    actions: dict[str, PlaybackAction] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize for storage."""
@@ -119,6 +155,7 @@ class LibraryData:
             "categories": [c.to_dict() for c in self.categories.values()],
             "stories": [s.to_dict() for s in self.stories.values()],
             "stats": {sid: st.to_dict() for sid, st in self.stats.items()},
+            "actions": [a.to_dict() for a in self.actions.values()],
         }
 
     @classmethod
@@ -133,4 +170,7 @@ class LibraryData:
             for sid, st in (data.get("stats") or {}).items()
             if sid in stories
         }
-        return cls(categories=categories, stories=stories, stats=stats)
+        actions = {
+            a["id"]: PlaybackAction.from_dict(a) for a in data.get("actions") or []
+        }
+        return cls(categories=categories, stories=stories, stats=stats, actions=actions)

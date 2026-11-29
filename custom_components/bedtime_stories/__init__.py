@@ -88,8 +88,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(
         entry, [Platform.SELECT, Platform.SENSOR]
     )
-    if unload_ok:
-        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    if unload_ok and (manager := hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)):
+        manager.actions.async_shutdown()
     return unload_ok
 
 

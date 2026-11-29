@@ -33,6 +33,8 @@ actions:
 
 The playback counts towards the statistics and fires the event below, like a tap on the card.
 
+To switch a night light or run a script with every story you do not need an automation, see [Night light and actions](card.md#night-light-and-actions).
+
 ## Entities
 
 | Entity | Purpose |

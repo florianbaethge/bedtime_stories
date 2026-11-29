@@ -21,6 +21,7 @@ type: custom:bedtime-stories-card
 - [Play on this device](#play-on-this-device)
 - [Playback controls](#playback-controls)
 - [Random story](#random-story)
+- [Night light and actions](#night-light-and-actions)
 - [The editor](#the-editor)
 
 ## Layouts
@@ -89,9 +90,36 @@ A bar above the stories shows the cover and title of what is playing, a play / p
 
 A full-width button above the stories — fairy icon and label, framed by a slowly drifting rainbow border that works on light and dark themes — plays one of the shown stories at random, never the one already running. `random_label` changes its text, `show_random: false` hides it.
 
+## Night light and actions
+
+Under **Night light & actions** at the bottom of the card editor (administrators only) you tell the library what to switch along with a story. Each action has:
+
+| Field | Meaning |
+|-------|---------|
+| Entity | A light, switch (smart plug), input boolean, fan, humidifier, siren, group, script, scene or button |
+| What happens | *Turn on / run* or *Turn off / stop* (scenes and buttons can only run) |
+| When | When a story starts, or when the story ends |
+| Delay afterwards | Hours, minutes and seconds after that moment, up to 24 hours |
+| Label | Optional name, e.g. "Night light off after the story" |
+
+A night light is two actions on the same entity:
+
+1. *Turn on* — when a story starts.
+2. *Turn off* — when the story ends, delay 5 minutes.
+
+The actions belong to the library, not to one card, and apply however a story is started: card tap, random button, the `bedtime_stories.play` action or this device.
+
+How the end is detected:
+
+- **On a media player** the story is over once the player stays stopped for 10 seconds, other media replaces it, or it stays paused for 30 minutes. Short buffering does not count. A player that never reports playback is given the story's duration (or 2 minutes without one).
+- **On this device** the card reports when the audio ends or is stopped. If the app is closed before it can, the story counts as over 10 minutes after its length.
+- **A new story** cancels delayed actions that are still waiting, so the light does not go out during the next story. End actions run once the last running story is over.
+
+A Home Assistant restart drops running stories and waiting actions.
+
 ## The editor
 
-Besides the display options, the card editor manages the library — categories and stories, for administrators only. The library is stored in the integration, not in the card config, so a change shows up on every card at once.
+Besides the display options, the card editor manages the library — categories, stories and [actions](#night-light-and-actions), for administrators only. The library is stored in the integration, not in the card config, so a change shows up on every card at once.
 
 - **Categories** have a name and an icon. Deleting a category deletes its stories.
 - **Stories** have a title, a category, a cover, an optional duration and a media file. The story id shown there is what `bedtime_stories.play` needs.

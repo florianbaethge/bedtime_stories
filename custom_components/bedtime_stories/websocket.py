@@ -30,6 +30,9 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_play)
+    websocket_api.async_register_command(hass, ws_playback_end)
+    websocket_api.async_register_command(hass, ws_action_save)
+    websocket_api.async_register_command(hass, ws_action_delete)
     websocket_api.async_register_command(hass, ws_category_save)
     websocket_api.async_register_command(hass, ws_category_delete)
     websocket_api.async_register_command(hass, ws_category_reorder)
@@ -121,6 +124,8 @@ def ws_subscribe(
         # "this device" playback: the card plays audio itself, so only record.
         vol.Optional("record_only"): bool,
         vol.Optional("source"): str,
+        vol.Optional("session_id"): str,
+        vol.Optional("duration"): vol.All(vol.Coerce(float), vol.Range(min=0)),
     }
 )
 @websocket_api.async_response
@@ -138,11 +143,83 @@ async def ws_play(
             msg.get("media_player"),
             record_only=msg.get("record_only", False),
             source=msg.get("source"),
+            session_id=msg.get("session_id"),
+            duration=msg.get("duration") or None,
         )
     except HomeAssistantError as err:
         connection.send_error(msg["id"], ERR_INVALID, str(err))
         return
     connection.send_result(msg["id"], {"success": True, **result})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/playback/end",
+        vol.Optional("entry_id"): str,
+        vol.Required("session_id"): str,
+    }
+)
+@callback
+def ws_playback_end(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Take the card's report that a "this device" story stopped."""
+    if (manager := _resolve_or_error(hass, connection, msg)) is None:
+        return
+    manager.async_end_playback(msg["session_id"])
+    connection.send_result(msg["id"], {"success": True})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/action/save",
+        vol.Optional("entry_id"): str,
+        vol.Required("action"): dict,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_action_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create or update a playback action."""
+    if (manager := _resolve_or_error(hass, connection, msg)) is None:
+        return
+    try:
+        rule = await manager.async_save_action(msg["action"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], ERR_INVALID, str(err))
+        return
+    connection.send_result(msg["id"], {"success": True, "id": rule.id})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/action/delete",
+        vol.Optional("entry_id"): str,
+        vol.Required("action_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_action_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a playback action."""
+    if (manager := _resolve_or_error(hass, connection, msg)) is None:
+        return
+    try:
+        await manager.async_delete_action(msg["action_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], ERR_NOT_FOUND, str(err))
+        return
+    connection.send_result(msg["id"], {"success": True})
 
 
 @websocket_api.websocket_command(

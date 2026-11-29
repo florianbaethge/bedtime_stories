@@ -63,13 +63,48 @@ export const recordPlay = (
   hass: HomeAssistant,
   storyId: string,
   source: string,
+  sessionId: string,
+  duration?: number,
   entryId?: string
 ): Promise<unknown> =>
   hass.callWS(
     withEntry(
-      { type: `${D}/play`, story_id: storyId, record_only: true, source },
+      {
+        type: `${D}/play`,
+        story_id: storyId,
+        record_only: true,
+        source,
+        session_id: sessionId,
+        ...(duration ? { duration } : {}),
+      },
       entryId
     )
+  );
+
+/** Tell the integration a "this device" story stopped. */
+export const endPlayback = (
+  hass: HomeAssistant,
+  sessionId: string,
+  entryId?: string
+): Promise<unknown> =>
+  hass.callWS(
+    withEntry({ type: `${D}/playback/end`, session_id: sessionId }, entryId)
+  );
+
+export const saveAction = (
+  hass: HomeAssistant,
+  action: Record<string, unknown>,
+  entryId?: string
+): Promise<{ id: string }> =>
+  hass.callWS(withEntry({ type: `${D}/action/save`, action }, entryId));
+
+export const deleteAction = (
+  hass: HomeAssistant,
+  actionId: string,
+  entryId?: string
+): Promise<unknown> =>
+  hass.callWS(
+    withEntry({ type: `${D}/action/delete`, action_id: actionId }, entryId)
   );
 
 export const saveCategory = (
