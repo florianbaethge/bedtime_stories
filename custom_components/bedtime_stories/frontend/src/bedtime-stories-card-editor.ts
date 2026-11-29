@@ -66,6 +66,7 @@ interface ActionDraft {
   action: PlaybackAction["action"];
   trigger: PlaybackAction["trigger"];
   delay: { hours: number; minutes: number; seconds: number };
+  players: string[];
 }
 
 /** Mirrors ACTION_DOMAINS / ON_ONLY_DOMAINS in actions.py. */
@@ -646,6 +647,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
           action: action.action,
           trigger: action.trigger,
           delay: splitDelay(action.delay),
+          players: action.players ?? [],
         }
       : {
           name: "",
@@ -653,6 +655,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
           action: "turn_on",
           trigger: "start",
           delay: splitDelay(0),
+          players: [],
         };
   }
 
@@ -664,6 +667,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
     };
     next.entity_id = next.entity_id ?? "";
     next.name = next.name ?? "";
+    next.players = next.players ?? [];
     if (!canTurnOff(next.entity_id)) next.action = "turn_on";
     this._actionDraft = next;
     if (next.id) this._scheduleContentSave();
@@ -713,6 +717,11 @@ export class BedtimeStoriesCardEditor extends LitElement {
       .join(" ");
   }
 
+  private _entityName(entityId: string): string {
+    const name = this.hass?.states[entityId]?.attributes.friendly_name;
+    return (name as string | undefined) ?? entityId;
+  }
+
   /** "Turn off · 5 min after the story ends" */
   private _actionSummary(action: PlaybackAction): string {
     const when = action.delay
@@ -720,7 +729,12 @@ export class BedtimeStoriesCardEditor extends LitElement {
           delay: this._formatDelay(action.delay),
         })
       : this._l(`when_${action.trigger}`);
-    return `${this._l(`action_${action.action}`)} · ${when}`;
+    const parts = [this._l(`action_${action.action}`), when];
+    if (action.players?.length) {
+      const players = action.players.map((id) => this._entityName(id));
+      parts.push(this._l("only_on", { players: players.join(", ") }));
+    }
+    return parts.join(" · ");
   }
 
   private _renderActions(): TemplateResult {
@@ -749,10 +763,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
 
   private _renderActionRow(action: PlaybackAction): TemplateResult {
     const editingThis = this._actionDraft?.id === action.id;
-    const entity =
-      (this.hass?.states[action.entity_id]?.attributes.friendly_name as
-        | string
-        | undefined) ?? action.entity_id;
+    const entity = this._entityName(action.entity_id);
     const meta = [this._actionSummary(action)];
     if (action.name) meta.unshift(entity);
     return html`
@@ -825,6 +836,12 @@ export class BedtimeStoriesCardEditor extends LitElement {
         },
       },
       { name: "delay", selector: { duration: {} } },
+      {
+        name: "players",
+        selector: {
+          entity: { multiple: true, filter: { domain: "media_player" } },
+        },
+      },
       { name: "name", selector: { text: {} } },
     ];
     const labels: Record<string, string> = {
@@ -833,6 +850,7 @@ export class BedtimeStoriesCardEditor extends LitElement {
       trigger: this._l("action_when"),
       delay: this._l("action_delay"),
       name: this._l("action_name"),
+      players: this._l("action_players"),
     };
     return html`
       <div class="form-panel">
@@ -844,6 +862,8 @@ export class BedtimeStoriesCardEditor extends LitElement {
           .data=${draft}
           .schema=${schema}
           .computeLabel=${(s: { name: string }) => labels[s.name] ?? s.name}
+          .computeHelper=${(s: { name: string }) =>
+            s.name === "players" ? this._l("action_players_help") : undefined}
           @value-changed=${this._actionFormChanged}
         ></ha-form>
         <div class="form-actions">

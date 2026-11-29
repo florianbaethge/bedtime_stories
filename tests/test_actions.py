@@ -33,13 +33,14 @@ class Env:
         self.on = async_mock_service(hass, "homeassistant", "turn_on")
         self.off = async_mock_service(hass, "homeassistant", "turn_off")
 
-    async def rule(self, action, trigger, delay=0, entity_id=LAMP):
+    async def rule(self, action, trigger, delay=0, entity_id=LAMP, players=None):
         return await self.manager.async_save_action(
             {
                 "entity_id": entity_id,
                 "action": action,
                 "trigger": trigger,
                 "delay": delay,
+                "players": players or [],
             }
         )
 
@@ -193,6 +194,35 @@ async def test_end_waits_for_the_last_running_story(env: Env):
     assert len(env.off) == 1
 
 
+async def test_limited_rules_ignore_other_players_and_devices(env: Env):
+    await env.rule("turn_on", "start", players=[PLAYER])
+    await env.rule("turn_off", "end", 300, players=[PLAYER])
+    await env.play(OTHER_PLAYER)
+    await env.manager.async_play(env.story_id, record_only=True, session_id="a")
+    env.manager.async_end_playback("a")
+    await env.wait(600)
+    assert not env.on
+    assert not env.off
+
+    await env.play(PLAYER)
+    assert len(env.on) == 1
+
+
+async def test_other_playback_does_not_disturb_a_limited_rule(env: Env):
+    await env.rule("turn_off", "end", 300, players=[PLAYER])
+    await env.play(PLAYER)
+    await env.state("playing")
+    # A story on the phone must neither hold the light on ...
+    await env.manager.async_play(env.story_id, record_only=True, session_id="a")
+    await env.state("idle")
+    await env.wait(11)
+    await env.wait(100)
+    # ... nor cancel the waiting switch-off when the next one starts there.
+    await env.manager.async_play(env.story_id, record_only=True, session_id="b")
+    await env.wait(201)
+    assert len(env.off) == 1
+
+
 async def test_failed_playback_switches_nothing_on(env: Env):
     await env.nightlight()
 
@@ -277,6 +307,8 @@ async def test_unload_drops_pending_actions(env: Env):
         {"entity_id": LAMP, "trigger": "middle"},
         {"entity_id": LAMP, "delay": -1},
         {"entity_id": LAMP, "delay": "soon"},
+        {"entity_id": LAMP, "players": ["light.not_a_player"]},
+        {"entity_id": LAMP, "players": "media_player.kinderzimmer"},
     ],
 )
 async def test_invalid_rules_are_rejected(env: Env, payload):
@@ -301,7 +333,9 @@ async def test_rule_crud_over_websocket_and_persistence(env: Env, hass_ws_client
     assert (await client.receive_json())["success"]
     await client.send_json({"id": 3, "type": f"{DOMAIN}/get"})
     actions = (await client.receive_json())["result"]["actions"]
-    assert actions == [{**rule, "id": action_id, "delay": 60, "name": "Aus"}]
+    assert actions == [
+        {**rule, "id": action_id, "delay": 60, "name": "Aus", "players": []}
+    ]
 
     restored = LibraryData.from_dict(env.manager.data.to_dict())
     assert restored.actions == env.manager.data.actions
