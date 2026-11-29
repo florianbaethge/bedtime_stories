@@ -95,6 +95,11 @@ class PlaybackAction:
     trigger: str = "start"  # start | end
     delay: int = 0  # seconds after the trigger
     name: str | None = None
+    players: list[str] = field(default_factory=list)  # empty = every playback
+
+    def applies_to(self, session_key: str) -> bool:
+        """Whether this rule reacts to a story on that player or device."""
+        return not self.players or session_key in self.players
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize for storage / WebSocket."""
@@ -105,6 +110,7 @@ class PlaybackAction:
             "trigger": self.trigger,
             "delay": self.delay,
             "name": self.name,
+            "players": list(self.players),
         }
 
     @classmethod
@@ -117,6 +123,7 @@ class PlaybackAction:
             trigger=str(data.get("trigger") or "start"),
             delay=int(data.get("delay") or 0),
             name=str(data.get("name") or "").strip() or None,
+            players=[str(p) for p in data.get("players") or []],
         )
 
 

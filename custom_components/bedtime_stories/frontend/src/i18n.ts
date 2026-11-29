@@ -38,6 +38,10 @@ const TRANSLATIONS: Record<string, Record<string, string>> = {
     when_start_delayed: "{delay} after the story starts",
     when_end_delayed: "{delay} after the story ends",
     confirm_delete_action: "Delete this action?",
+    action_players: "Only when playing on",
+    action_players_help:
+      "Leave empty to react to every playback, “This device” included. With players picked, only stories on those count.",
+    only_on: "only {players}",
     section_appearance: "Appearance",
     section_sorting: "Sorting & statistics",
     section_playback: "Playback",
@@ -172,6 +176,10 @@ const TRANSLATIONS: Record<string, Record<string, string>> = {
     when_start_delayed: "{delay} nach dem Start",
     when_end_delayed: "{delay} nach dem Ende",
     confirm_delete_action: "Diese Aktion löschen?",
+    action_players: "Nur bei Wiedergabe auf",
+    action_players_help:
+      "Leer lassen, damit jede Wiedergabe zählt, auch „Dieses Gerät“. Mit Auswahl zählen nur Geschichten auf diesen Playern.",
+    only_on: "nur {players}",
     section_appearance: "Darstellung",
     section_sorting: "Sortierung & Statistik",
     section_playback: "Wiedergabe",

@@ -55,6 +55,8 @@ export interface PlaybackAction {
   /** Seconds after the trigger. */
   delay: number;
   name: string | null;
+  /** Media players the rule is limited to; empty = every playback. */
+  players?: string[];
 }
 
 export interface PlayerInfo {

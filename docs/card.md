@@ -101,19 +101,20 @@ Under **Night light & actions** at the bottom of the card editor (administrators
 | When | When a story starts, or when the story ends |
 | Delay afterwards | Hours, minutes and seconds after that moment, up to 24 hours |
 | Label | Optional name, e.g. "Night light off after the story" |
+| Only when playing on | Optional media players. Empty: every playback counts. Picked: only stories on these players, so a story on a phone does not switch the kids' room light |
 
 A night light is two actions on the same entity:
 
 1. *Turn on* — when a story starts.
 2. *Turn off* — when the story ends, delay 5 minutes.
 
-The actions belong to the library, not to one card, and apply however a story is started: card tap, random button, the `bedtime_stories.play` action or this device.
+The actions belong to the library, not to one card, and apply however a story is started: card tap, random button, the `bedtime_stories.play` action or this device. An action limited to certain players ignores everything else, "this device" included.
 
 How the end is detected:
 
 - **On a media player** the story is over once the player stays stopped for 10 seconds, other media replaces it, or it stays paused for 30 minutes. Short buffering does not count. A player that never reports playback is given the story's duration (or 2 minutes without one).
 - **On this device** the card reports when the audio ends or is stopped. If the app is closed before it can, the story counts as over 10 minutes after its length.
-- **A new story** cancels delayed actions that are still waiting, so the light does not go out during the next story. End actions run once the last running story is over.
+- **A new story** cancels delayed actions that are still waiting, so the light does not go out during the next story. End actions run once the last running story is over. For a limited action, only stories on its players count in both cases.
 
 A Home Assistant restart drops running stories and waiting actions.
 

@@ -263,6 +263,13 @@ class BedtimeStoriesManager:
         if not 0 <= delay <= MAX_DELAY:
             raise HomeAssistantError("Delay must be between 0 and 24 hours")
 
+        players = data.get("players") or []
+        if not isinstance(players, list) or not all(
+            valid_entity_id(str(p)) and str(p).startswith("media_player.")
+            for p in players
+        ):
+            raise HomeAssistantError("Players must be media player entities")
+
         data["entity_id"] = entity_id
         data["delay"] = delay
         data.setdefault("id", None)

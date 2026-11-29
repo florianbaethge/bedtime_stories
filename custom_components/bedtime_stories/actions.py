@@ -2,6 +2,7 @@
 
 A *session* is one running story, keyed by the target it plays on. Start
 actions fire when a session opens, end actions once the last session closes.
+A rule limited to certain players only sees the sessions on those.
 On a media player the end is read from the player's state; for "this device"
 playback the card reports it, with a timer as a safety net.
 """
@@ -110,7 +111,7 @@ class PlaybackActionRunner:
         self.hass = hass
         self._get_actions = get_actions
         self._sessions: dict[str, _Session] = {}
-        self._pending: set[CALLBACK_TYPE] = set()
+        self._pending: dict[CALLBACK_TYPE, PlaybackAction] = {}
 
     @callback
     def async_prepare_player(self, player: str) -> None:
@@ -158,8 +159,13 @@ class PlaybackActionRunner:
         if session is None:
             return
         session.dispose()
-        if not self._sessions:
-            self._run(TRIGGER_END)
+        for action in self._get_actions():
+            if (
+                action.trigger == TRIGGER_END
+                and action.applies_to(key)
+                and not any(action.applies_to(other) for other in self._sessions)
+            ):
+                self._start_or_delay(action)
 
     @callback
     def async_shutdown(self) -> None:
@@ -167,16 +173,20 @@ class PlaybackActionRunner:
         for session in self._sessions.values():
             session.dispose()
         self._sessions.clear()
-        self._cancel_pending()
+        for cancel in self._pending:
+            cancel()
+        self._pending.clear()
 
     @callback
     def _open(self, key: str, session: _Session) -> _Session:
         if old := self._sessions.pop(key, None):
             old.dispose()
         # A new story supersedes delayed actions, e.g. a pending "light off".
-        self._cancel_pending()
+        self._cancel_pending(key)
         self._sessions[key] = session
-        self._run(TRIGGER_START)
+        for action in self._get_actions():
+            if action.trigger == TRIGGER_START and action.applies_to(key):
+                self._start_or_delay(action)
         return session
 
     @callback
@@ -237,15 +247,11 @@ class PlaybackActionRunner:
         self._arm_once(key, session, UNAVAILABLE_GRACE if gone else STOP_GRACE)
 
     @callback
-    def _run(self, trigger: str) -> None:
-        """Execute or schedule every rule of one trigger."""
-        for action in self._get_actions():
-            if action.trigger != trigger:
-                continue
-            if action.delay <= 0:
-                self._execute(action)
-            else:
-                self._schedule(action)
+    def _start_or_delay(self, action: PlaybackAction) -> None:
+        if action.delay <= 0:
+            self._execute(action)
+        else:
+            self._schedule(action)
 
     @callback
     def _schedule(self, action: PlaybackAction) -> None:
@@ -254,16 +260,19 @@ class PlaybackActionRunner:
         @callback
         def _due(_now: object) -> None:
             if cancel is not None:
-                self._pending.discard(cancel)
+                self._pending.pop(cancel, None)
             self._execute(action)
 
         cancel = async_call_later(self.hass, action.delay, _due)
-        self._pending.add(cancel)
+        self._pending[cancel] = action
 
     @callback
-    def _cancel_pending(self) -> None:
-        while self._pending:
-            self._pending.pop()()
+    def _cancel_pending(self, key: str) -> None:
+        """Drop the waiting actions whose rule covers this session."""
+        for cancel, action in list(self._pending.items()):
+            if action.applies_to(key):
+                del self._pending[cancel]
+                cancel()
 
     @callback
     def _execute(self, action: PlaybackAction) -> None:
