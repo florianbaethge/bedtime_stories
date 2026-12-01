@@ -129,8 +129,8 @@ The library (categories, stories, play statistics) lives in `.storage/bedtime_st
 ```bash
 # Card (Lit + TypeScript, bundled with Rollup; dist/ is committed)
 cd custom_components/bedtime_stories/frontend
-npm ci
-npm run build        # or: npm run watch
+pnpm install --frozen-lockfile
+pnpm run build       # or: pnpm run watch
 cd ../../..
 
 # Python tests (CI installs pytest-homeassistant-custom-component)

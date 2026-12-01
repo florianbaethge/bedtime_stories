@@ -23,8 +23,8 @@ test-version:
 
 # Build frontend
 build:
-	cd custom_components/bedtime_stories/frontend && npm run build
+	cd custom_components/bedtime_stories/frontend && pnpm run build
 
 # Install frontend dependencies
 install:
-	cd custom_components/bedtime_stories/frontend && npm install
+	cd custom_components/bedtime_stories/frontend && pnpm install
