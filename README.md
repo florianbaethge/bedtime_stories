@@ -133,7 +133,7 @@ pnpm install --frozen-lockfile
 pnpm run build       # or: pnpm run watch
 cd ../../..
 
-# Python tests (CI installs pytest-homeassistant-custom-component)
+# Python tests (Python 3.14; CI also runs them against the oldest supported HA)
 pip install -r requirements_test.txt
 pytest tests/
 

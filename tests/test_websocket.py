@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from custom_components.bedtime_stories.const import DOMAIN
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import (
+
+from harness import (
     MockConfigEntry,
     async_mock_service,
 )

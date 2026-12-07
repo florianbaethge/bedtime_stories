@@ -6,7 +6,8 @@ from custom_components.bedtime_stories.const import CONF_NAME, CONF_PLAYERS, DOM
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from harness import MockConfigEntry
 
 
 async def test_user_flow_creates_entry(hass: HomeAssistant):

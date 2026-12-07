@@ -13,7 +13,8 @@ from custom_components.bedtime_stories.covers import (
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from PIL import Image
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from harness import MockConfigEntry
 
 LOCAL = "media-source://media_source/local"
 

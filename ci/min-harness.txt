@@ -1,0 +1,8 @@
+# CI "minimum" leg: the oldest Home Assistant that hacs.json allows (2024.12.0).
+# Deliberately not named requirements*.txt, so Renovate leaves these pins alone.
+pytest-homeassistant-custom-component==0.13.190
+# Later releases of these break that Home Assistant itself or its test harness:
+# josepy 2 dropped an API the acme release of that era imports, and pycares 4.9
+# starts a shutdown thread the harness reports as a leak.
+josepy<2
+pycares<4.9
