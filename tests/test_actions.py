@@ -10,7 +10,8 @@ from custom_components.bedtime_stories.models import LibraryData
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
+
+from harness import (
     MockConfigEntry,
     async_fire_time_changed,
     async_mock_service,

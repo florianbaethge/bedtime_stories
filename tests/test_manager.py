@@ -10,7 +10,8 @@ from custom_components.bedtime_stories.manager import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from pytest_homeassistant_custom_component.common import (
+
+from harness import (
     MockConfigEntry,
     async_mock_service,
 )
