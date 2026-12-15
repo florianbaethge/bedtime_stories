@@ -1,8 +1,8 @@
-import type { HassEntities } from "home-assistant-js-websocket";
+import type { HassEntityStates } from "home-assistant-js-websocket";
 
 /** Minimal hass shape used by the card. */
 export interface HomeAssistant {
-  states: HassEntities;
+  states: HassEntityStates;
   language?: string;
   locale?: { language: string };
   user?: { is_admin?: boolean };
